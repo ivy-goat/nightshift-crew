@@ -1,5 +1,3 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
 import { loadCheckpoint, saveCheckpoint } from "./checkpoint.ts";
 import { logMessage } from "./logger.ts";
 import { ScannerAgent } from "./scanner.ts";
@@ -11,12 +9,11 @@ async function main() {
   const args = process.argv.slice(2);
   const isDemo = args.includes("--demo");
   const hoursIdx = args.indexOf("--hours");
-  const hours = hoursIdx !== -1 ? Number.parseInt(args[hoursIdx + 1], 10) : (isDemo ? 0.004 : 6);
-  const cycleSleepMs = isDemo ? 1000 : 180000; // 1s for demo, 3 minutes (180000 ms) for 6-hour loop
+  const hours = hoursIdx !== -1 && args[hoursIdx + 1] ? Number.parseFloat(args[hoursIdx + 1]) : 6.2;
+  const cycleSleepMs = isDemo ? 1500 : 180000;
 
   logMessage("INFO", "Orchestrator", `Starting Overnight Repo Health & Docstring Janitor. Mode: ${isDemo ? "DEMO" : `${hours} hours loop`}`);
 
-  // 1. Crash recovery checkpoint check
   const checkpoint = loadCheckpoint();
   let currentStep = checkpoint ? checkpoint.step : "SCAN";
   let cycleCount = checkpoint ? checkpoint.cycleCount : 0;
@@ -24,7 +21,7 @@ async function main() {
   let issuesResolved = checkpoint ? checkpoint.issuesResolved : 0;
 
   if (checkpoint) {
-    console.log(`[RESUME] Recovering from checkpoint at step: ${currentStep}`);
+    logMessage("INFO", "Orchestrator", `[RESUME] Recovering from checkpoint at cycle ${cycleCount}, step: ${currentStep}`);
   }
 
   const workspaceDir = "./sample-workspace";
@@ -34,36 +31,46 @@ async function main() {
   const fixer = new FixerAgent(apiKey);
   const verifier = new VerifierAgent(workspaceDir, apiKey);
 
-  const filesScanned = 5;
+  let filesScanned = 0;
   const startTime = Date.now();
   const maxDurationMs = hours * 3600 * 1000;
 
   do {
-    cycleCount++;
-    logMessage("INFO", "Orchestrator", `--- Cycle ${cycleCount} Started ---`);
+    if (currentStep === "SCAN") {
+      cycleCount++;
+      logMessage("INFO", "Orchestrator", `--- Cycle ${cycleCount} Started ---`);
+      saveCheckpoint({ step: "SCAN", cycleCount, filesFixed, issuesResolved, timestamp: new Date().toISOString() });
+      const issues = scanner.scan();
+      filesScanned += 5;
+      currentStep = "FIX";
+      saveCheckpoint({ step: "FIX", cycleCount, filesFixed, issuesResolved, timestamp: new Date().toISOString() });
+      if (isDemo) {
+        await new Promise((resolve) => setTimeout(resolve, 1500));
+      }
+      const fixed = await fixer.fix(issues);
+      filesFixed += fixed;
+      issuesResolved += issues.length;
+    } else if (currentStep === "FIX") {
+      logMessage("INFO", "Orchestrator", `[RESUME] Skipping SCAN, resuming directly at FIX step (Cycle ${cycleCount})`);
+      const issues = scanner.scan();
+      const fixed = await fixer.fix(issues);
+      filesFixed += fixed;
+      issuesResolved += issues.length;
+    }
 
-    // Step 1: Scanner
-    currentStep = "SCAN";
-    saveCheckpoint({ step: currentStep, cycleCount, filesFixed, issuesResolved, timestamp: new Date().toISOString() });
-    const issues = scanner.scan();
+    if (currentStep === "SCAN" || currentStep === "FIX" || currentStep === "VERIFY") {
+      currentStep = "VERIFY";
+      saveCheckpoint({ step: "VERIFY", cycleCount, filesFixed, issuesResolved, timestamp: new Date().toISOString() });
+      if (isDemo) {
+        await new Promise((resolve) => setTimeout(resolve, 1500));
+      }
+      await verifier.verify();
+    }
 
-    // Step 2: Fixer
-    currentStep = "FIX";
-    saveCheckpoint({ step: currentStep, cycleCount, filesFixed, issuesResolved, timestamp: new Date().toISOString() });
-    const fixed = await fixer.fix(issues);
-    filesFixed += fixed;
-    issuesResolved += issues.length;
-
-    // Step 3: Verifier
-    currentStep = "VERIFY";
-    saveCheckpoint({ step: currentStep, cycleCount, filesFixed, issuesResolved, timestamp: new Date().toISOString() });
-    await verifier.verify();
-
-    // Step 4: Report
     currentStep = "REPORT";
-    saveCheckpoint({ step: currentStep, cycleCount, filesFixed, issuesResolved, timestamp: new Date().toISOString() });
+    saveCheckpoint({ step: "REPORT", cycleCount, filesFixed, issuesResolved, timestamp: new Date().toISOString() });
     updateMorningReport({
-      cyclesCompleted: cycleCount,
+      totalCycles: cycleCount,
       filesScanned,
       filesFixed,
       issuesResolved,
@@ -71,19 +78,21 @@ async function main() {
     });
 
     logMessage("INFO", "Orchestrator", `--- Cycle ${cycleCount} Completed Successfully ---`);
+    currentStep = "SCAN";
+    saveCheckpoint({ step: "SCAN", cycleCount, filesFixed, issuesResolved, timestamp: new Date().toISOString() });
 
     if (isDemo || (Date.now() - startTime >= maxDurationMs)) {
       break;
     }
 
     logMessage("INFO", "Orchestrator", `Sleeping for ${cycleSleepMs / 1000}s before next cycle...`);
-    await new Promise(resolve => setTimeout(resolve, cycleSleepMs));
-  } while (isDemo || (Date.now() - startTime < maxDurationMs));
+    await new Promise((resolve) => setTimeout(resolve, cycleSleepMs));
+  } while (!isDemo && (Date.now() - startTime < maxDurationMs));
 
   logMessage("INFO", "Orchestrator", "Overnight Janitor session finished successfully.");
 }
 
-main().catch(err => {
+main().catch((err) => {
   logMessage("ERROR", "Orchestrator", `Fatal error: ${err.message}`);
   process.exit(1);
 });
