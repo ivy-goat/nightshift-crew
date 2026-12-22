@@ -1,0 +1,19 @@
+{
+  "name": "nightshift-crew",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Overnight Repo Health & Docstring Janitor using @future-agi/omega-core",
+  "main": "src/index.ts",
+  "scripts": {
+    "demo": "node --experimental-strip-types src/index.ts --demo",
+    "start": "node --experimental-strip-types src/index.ts"
+  },
+  "dependencies": {
+    "@future-agi/omega-core": "file:../omega/packages/core"
+  },
+  "devDependencies": {
+    "@types/node": "^20.0.0",
+    "typescript": "^5.0.0"
+  }
+}
