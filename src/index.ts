@@ -11,7 +11,7 @@ async function main() {
   const args = process.argv.slice(2);
   const isDemo = args.includes("--demo");
   const hoursIdx = args.indexOf("--hours");
-  const hours = hoursIdx !== -1 ? parseInt(args[hoursIdx + 1], 10) : (isDemo ? 0.004 : 6);
+  const hours = hoursIdx !== -1 ? Number.parseInt(args[hoursIdx + 1], 10) : (isDemo ? 0.004 : 6);
   const cycleSleepMs = isDemo ? 1000 : 180000; // 1s for demo, 3 minutes (180000 ms) for 6-hour loop
 
   logMessage("INFO", "Orchestrator", `Starting Overnight Repo Health & Docstring Janitor. Mode: ${isDemo ? "DEMO" : `${hours} hours loop`}`);

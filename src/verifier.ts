@@ -14,6 +14,7 @@ export class VerifierAgent {
   }
 
   public async verify(): Promise<boolean> {
+    if (!existsSync(this.workspaceDir)) { return false; }
     logMessage("INFO", "Verifier", `Verifying workspace health & strict TypeScript compliance via Omega Agent: ${this.workspaceDir}`);
     
     try {
@@ -46,3 +47,4 @@ export class VerifierAgent {
     }
   }
 }
+
