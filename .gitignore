@@ -1,2 +1,6 @@
 node_modules/
 .env
+*.mp4
+*.mp3
+clips.txt
+demo_voiceover.txt
